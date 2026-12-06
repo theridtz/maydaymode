@@ -197,7 +197,7 @@ function renderEmergencies() {
       if (e.status === 'resolved') body = `<p style="margin:0;color:var(--green);font-weight:600">${e.key === 'JUMP' ? 'Jump executed.' : 'Stabilised.'}</p>`;
       else if (e.key === 'JUMP') {
         const steps = e.paths[0].steps;
-        body = `<p style="margin:0;font-size:1.05rem">Press <b>Course Lock</b> and <b>Jump Ignition</b> within <b>3 seconds</b> of each other. Count down out loud: 3 · 2 · 1 · GO.</p><ul class="em-steps">${steps.map((s) => stepHtml({ ...s, current: !s.done })).join('')}</ul><p class="muted" style="margin:0;font-size:.85rem">A miss resets both inputs. The clock keeps running.</p>`;
+        body = `<p style="margin:0;font-size:1.05rem">Press <b>Course Lock</b> and <b>Jump Ignition</b> within <b>${v.round?.jumpWindow || 3} seconds</b> of each other. Count down out loud: 3 · 2 · 1 · GO.</p><ul class="em-steps">${steps.map((s) => stepHtml({ ...s, current: !s.done })).join('')}</ul><p class="muted" style="margin:0;font-size:.85rem">A miss resets both inputs. The clock keeps running.</p>`;
       } else if (e.isRecipient && e.paths) {
         const upd = e.updated ? `<div class="em-update"><span><span class="chip" style="color:var(--amber);border-color:rgba(255,178,36,.6)">Updated order</span></span><span>Old instruction <s>${esc(e.updated.oldText)}</s> is replaced. Use the new one below.</span></div>` : '';
         const routes = e.paths.map((p) => {
@@ -228,7 +228,7 @@ function renderResults() {
     <div><dt>Time bonus · ${res.timeLeft}s left</dt><dd>+${res.pts.time}</dd></div>
     <div><dt>Penalties · ${res.wrong} wrong · ${res.missed} missed</dt><dd>−${res.penalty}s</dd></div>
     <div><dt><b>Round total</b></dt><dd>${res.pts.total}</dd></div></dl>` : '';
-  const board = (v.standings || []).map((s) => `<div class="row ${s.id === v.team.id ? 'me' : ''}"><span class="num" style="font-weight:600">#${s.rank}</span><span>${esc(s.name)} <span class="muted">· ${s.size} crew</span></span><span class="num">${s.objectives}/3 obj</span><span class="num" style="font-weight:600">${s.points}</span></div>`).join('');
+  const board = (v.standings || []).map((s) => `<div class="row ${s.id === v.team.id ? 'me' : ''}"><span class="num" style="font-weight:600">#${s.rank}</span><span>${esc(s.name)} <span class="muted">· ${s.size} crew</span></span><span class="num">${s.objectives}/${v.round?.of || 4} obj</span><span class="num" style="font-weight:600">${s.points}</span></div>`).join('');
   $('#v-results').innerHTML = `<div class="panel res-card">
     <span class="label">${final ? 'Mission complete' : `Round ${n} · ${esc(v.round?.name || '')}`}</span>
     <h1>${final ? (me?.rank === 1 ? 'Your crew won' : `Final place #${me?.rank}`) : res?.objective ? 'Objective complete' : 'Round over'}</h1>

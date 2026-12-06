@@ -38,16 +38,16 @@ const TABS = [['crews', 'Crews', 'users'], ['scenario', 'Scenario', 'route'], ['
 function renderTop() {
   const ev = S.event; const c = S.clock || {};
   $('#ev-name').textContent = ev ? ev.name : 'No event';
-  $('#ev-label').textContent = ev ? (S.round ? `Round ${S.round.n} of 3 · ${S.round.name}` : 'Setup') : 'Event';
+  $('#ev-label').textContent = ev ? (S.round ? `Round ${S.round.n} of ${S.round.of} · ${S.round.name}` : 'Setup') : 'Event';
   const st = !ev ? 'none' : c.status;
   const pill = $('#status-pill'); pill.className = `status-pill ${st}`;
   const rc = $('#room-chip'); if (rc && window.MaydayHost) { rc.classList.remove('hidden'); const on = MaydayHost.status === 'online'; rc.innerHTML = `<span class="dot ${on ? 'on' : 'off'}"></span>Room ${MaydayHost.room} · ${on ? `${MaydayHost.peers} linked` : esc(MaydayHost.status)}`; }
-  pill.textContent = { none: 'No event', setup: 'Setup', countdown: 'Countdown', running: 'Live', paused: 'Paused', results: ev?.roundIndex >= 2 ? 'Event complete' : 'Between rounds' }[st] || st;
+  pill.textContent = { none: 'No event', setup: 'Setup', countdown: 'Countdown', running: 'Live', paused: 'Paused', results: ev && S.scenario && ev.roundIndex >= S.scenario.rounds.length - 1 ? 'Event complete' : 'Between rounds' }[st] || st;
   const a = [];
   if (ev) {
     if (c.status === 'running' || c.status === 'countdown') a.push(`<button class="btn" data-act="pause">${icon('pause')}Pause all</button>`);
     else if (c.status === 'paused') a.push(`<button class="btn btn-primary" data-act="resume">${icon('play')}Resume all</button>`);
-    else if (ev.roundIndex < 2) a.push(`<button class="btn btn-primary" data-act="start" ${!S.scenario ? 'disabled title="Generate a scenario first"' : ''}>${icon('play')}Start round ${ev.roundIndex + 2}</button>`);
+    else if (ev.roundIndex < (S.scenario ? S.scenario.rounds.length : 4) - 1) a.push(`<button class="btn btn-primary" data-act="start" ${!S.scenario ? 'disabled title="Generate a scenario first"' : ''}>${icon('play')}Start round ${ev.roundIndex + 2}</button>`);
     a.push(`<a class="btn" href="${window.MaydayHost ? MaydayHost.screenUrl : '/screen'}" target="_blank" rel="noopener">${icon('monitor')}Projector</a>`);
     if (ev.roundIndex >= 0) a.push(`<button class="btn" data-act="publish" aria-pressed="${ev.published}">${icon('trophy')}${ev.published ? 'Hide' : 'Show'} leaderboard</button>`);
     if (ev.roundIndex >= 0) a.push(window.MaydayHost ? `<button class="btn" data-act="csv">${icon('download')}CSV</button>` : `<a class="btn" href="/api/export.csv?token=${encodeURIComponent(token)}">${icon('download')}CSV</a>`);
@@ -90,7 +90,7 @@ function render() {
 
 function createHtml() {
   const saved = S.saved || [];
-  return `<div class="panel empty-state"><div class="wordmark"><span class="mark">${icon('alert')}</span>MAYDAY MODE</div><h2>Create an event</h2><p>Name the session, add crews, then generate one three-round scenario that every crew will face.</p>
+  return `<div class="panel empty-state"><div class="wordmark"><span class="mark">${icon('alert')}</span>MAYDAY MODE</div><h2>Create an event</h2><p>Name the session, add crews, then generate one four-round scenario that every crew will face.</p>
   <form id="create-form" class="row-form" style="width:min(520px,100%)"><div class="field"><label for="ev-in">Event name</label><input id="ev-in" class="input" maxlength="48" placeholder="e.g. Sec 3 Leadership Camp · Day 2" required></div><button class="btn btn-primary" type="submit">${icon('plus')}Create event</button></form>
   ${saved.length ? `<p class="muted" style="font-size:.9rem">${saved.length} saved scenario${saved.length > 1 ? 's' : ''} available for a rematch in the Scenario tab.</p>` : ''}</div>`;
 }
@@ -161,23 +161,25 @@ function updScenario() {
   const sig = JSON.stringify([sc?.pace, sc?.seed, sc?.fingerprint, locked, saved.length, S.round?.n, S.clock.status, S.event.scenarioSource]);
   if (host.dataset.sig === sig) return; host.dataset.sig = sig;
   const replay = saved.length && !locked ? `<div class="row-form"><div class="field" style="min-width:260px"><label for="replay-sel">Rematch a saved scenario</label><select id="replay-sel" class="select" style="min-height:48px"><option value="">Choose…</option>${saved.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.seed)}</option>`).join('')}</select></div><button class="btn" id="replay-btn" type="button">${icon('repeat')}Load</button></div>` : '';
-  if (!sc) { host.innerHTML = `<div class="panel empty-state"><h2>Generate the scenario</h2><p>One seeded scenario for the whole event: three rounds of overlapping emergencies. Every crew gets the same alerts at the same second; only who receives each instruction differs.</p><button class="btn btn-primary" id="gen-btn" type="button">${icon('shuffle')}Generate scenario</button>${replay}</div>`; return; }
+  if (!sc) { host.innerHTML = `<div class="panel empty-state"><h2>Generate the scenario</h2><p>One seeded scenario for the whole event: four rounds of rising intensity, from 10 emergencies to 40. Every crew gets the same alerts at the same second; only who receives each instruction differs.</p><button class="btn btn-primary" id="gen-btn" type="button">${icon('shuffle')}Generate scenario</button>${replay}</div>`; return; }
   const now = Clock.elapsed();
   host.innerHTML = `<div class="panel card" style="margin-bottom:16px"><div class="card-h"><div><span class="label">${locked ? 'Locked for this event' : 'Private preview · players cannot see this'}</span><h2 style="font-size:1.5rem">Seed <span class="mono">${esc(sc.seed)}</span>${sc.pace !== 1 ? ` <span class="chip">Deadlines ×${sc.pace}</span>` : ''}${S.event.scenarioSource === 'replay' ? ' <span class="chip">Rematch</span>' : ''}</h2></div>
     ${locked ? `<span class="chip">${icon('lock')}Locked</span>` : `<button class="btn" id="reroll-btn" type="button">${icon('shuffle')}Reroll</button>`}</div>
     <p class="muted mono" style="margin:0;font-size:.82rem;word-break:break-word">Fingerprint ${esc(sc.fingerprint)}</p>${replay}</div>
   ${sc.rounds.map((r) => {
-    const lanes = r.emergencies.map((e) => `<div class="tl-lane"><div class="tl-bar" data-burst="${e.burst || ''}" style="left:${(e.onset / r.duration) * 100}%;width:${(e.deadline / r.duration) * 100}%" title="${esc(e.name)} · ${e.onset}s → ${e.onset + e.deadline}s">${esc(e.name)}</div></div>`).join('');
+    const rows = []; // pack alerts that don't overlap onto the same row
+    for (const e of r.emergencies.slice().sort((x, y) => x.onset - y.onset)) { let row = rows.find((rw) => rw.end <= e.onset); if (!row) { row = { end: 0, bars: [] }; rows.push(row); } row.end = e.onset + e.deadline; row.bars.push(e); }
+    const lanes = rows.map((rw) => `<div class="tl-lane">${rw.bars.map((e) => `<div class="tl-bar" data-burst="${e.burst || ''}" style="left:${(e.onset / r.duration) * 100}%;width:${(e.deadline / r.duration) * 100}%" title="${esc(e.name)} · ${e.onset}s → ${e.onset + e.deadline}s">${esc(e.name)}</div>`).join('')}</div>`).join('');
     const ticks = Array.from({ length: 7 }, (_, i) => `<span style="left:${(i / 6) * 100}%">${Math.round((r.duration * i) / 6)}s</span>`).join('');
     const live = S.round?.n === r.n && ['running', 'paused'].includes(S.clock.status) ? `<div class="tl-now" id="tl-now" data-dur="${r.duration}" style="left:${(now / r.duration) * 100}%"></div>` : '';
     return `<section class="panel round-panel"><div class="card-h"><div><span class="label">Round ${r.n} · ${r.duration}s</span><h3>${esc(r.name)}</h3><p class="muted" style="margin:4px 0 0">${esc(r.objective)}</p></div>
-      <div class="tagline"><span class="chip">${r.routineTarget ? `${r.routineTarget} routine to clear` : 'Routine for points'}</span><span class="chip">${r.relayShare}% relayed</span>${r.terseShare ? `<span class="chip">${r.terseShare}% name-only</span>` : ''}${r.jump ? '<span class="chip">Synchronised jump</span>' : ''}</div></div>
+      <div class="tagline"><span class="chip">${r.emergencies.length} emergencies</span><span class="chip">${r.routineTarget} routine to clear</span>${r.maxActive ? `<span class="chip">Up to ${r.maxActive} live at once</span>` : ''}<span class="chip">${r.relayShare}% relayed</span>${r.terseShare ? `<span class="chip">${r.terseShare}% name-only</span>` : ''}${r.jump ? `<span class="chip">Jump · ${r.jumpWindow}s window</span>` : ''}</div></div>
       <div class="tl"><div class="tl-axis">${ticks}</div><div class="tl-lanes">${lanes}${live}</div></div>
       <div style="overflow-x:auto"><table class="em-table"><thead><tr><th class="num">Onset</th><th class="num">Deadline</th><th>Emergency</th><th>Required actions</th><th>Notes</th></tr></thead><tbody>
       ${r.emergencies.map((e) => `<tr><td class="num">${e.onset}s</td><td class="num">${e.deadline}s</td><td><b>${esc(e.name)}</b><br><span class="muted" style="font-size:.82rem">${esc(e.system)}${e.burst ? ` · burst ${e.burst}` : ''}</span></td>
         <td class="steps">${e.paths.map((p) => `${p.label ? `<b>${esc(p.label)}</b>: ` : ''}${p.steps.map(esc).join(p.kind === 'sync' ? ' + ' : ' → ')}${p.kind === 'sync' ? ` (within ${p.window}s)` : ''}`).join('<br>')}</td>
         <td><div class="tagline">${e.relay ? '<span class="chip">Relay</span>' : '<span class="chip">Direct</span>'}${e.tag ? `<span class="chip">${esc(e.tag)}</span>` : ''}${e.supersede ? `<span class="chip" title="After ${e.supersede.after}s">Superseded → ${esc(e.supersede.to)}</span>` : ''}${e.reroute ? `<span class="chip">${esc(e.reroute.control)} → ${esc(e.reroute.to)} ${e.reroute.duration}s</span>` : ''}${e.dependsOn.length ? `<span class="chip">Needs ${esc(e.dependsOn.join(', '))}</span>` : ''}</div></td></tr>`).join('')}
-      ${r.jump ? `<tr><td class="num">auto</td><td class="num">–</td><td><b>Jump Window</b><br><span class="muted" style="font-size:.82rem">Opens when every alert above is cleared</span></td><td class="steps">Press Course Lock + Press Jump Ignition (within 3s)</td><td><span class="chip">Miss resets inputs</span></td></tr>` : ''}
+      ${r.jump ? `<tr><td class="num">auto</td><td class="num">–</td><td><b>Jump Window</b><br><span class="muted" style="font-size:.82rem">Opens when every alert above and the routine target are cleared</span></td><td class="steps">Press Course Lock + Press Jump Ignition (within ${r.jumpWindow}s)</td><td><span class="chip">Miss resets inputs</span></td></tr>` : ''}
       </tbody></table></div></section>`;
   }).join('')}`;
 }
@@ -209,8 +211,8 @@ function updStandings() {
   $('#stand-switch').innerHTML = [['overall', 'Overall'], ...sizes.map((s) => [s, `${s}-player crews`])].map(([k, l]) => `<button type="button" data-stand="${k}" aria-pressed="${standView === k}">${l}</button>`).join('');
   const rows = standView === 'overall' ? S.standings : (S.bySize[standView] || []);
   const cell = (r) => r ? `<b>${r.pts.total}</b><br><span class="muted" style="font-size:.78rem">${r.pts.routine}+${r.pts.emergency}+${r.pts.objective}+${r.pts.time}${r.penalty ? ` · −${r.penalty}s` : ''}</span>` : '<span class="muted">–</span>';
-  $('#stand').innerHTML = rows.length ? `<div class="panel" style="padding:6px 8px;overflow-x:auto"><table><thead><tr><th>Rank</th><th>Crew</th><th class="num">Size</th><th class="num">R1</th><th class="num">R2</th><th class="num">R3</th><th class="num">Objectives</th><th class="num">Penalty</th><th class="num">Time left</th><th class="num">Total</th></tr></thead><tbody>
-    ${rows.map((s) => `<tr><td class="num" style="font-size:1.2rem;font-weight:600">#${s.rank}</td><td><b>${esc(s.name)}</b></td><td class="num">${s.size}</td><td class="num">${cell(s.rounds[1])}</td><td class="num">${cell(s.rounds[2])}</td><td class="num">${cell(s.rounds[3])}</td><td class="num">${s.objectives}/3</td><td class="num">${s.penalty}s</td><td class="num">${s.timeLeft}s</td><td class="num" style="font-size:1.25rem"><b>${s.points}</b></td></tr>`).join('')}</tbody></table>
+  $('#stand').innerHTML = rows.length ? `<div class="panel" style="padding:6px 8px;overflow-x:auto"><table><thead><tr><th>Rank</th><th>Crew</th><th class="num">Size</th><th class="num">R1</th><th class="num">R2</th><th class="num">R3</th><th class="num">R4</th><th class="num">Objectives</th><th class="num">Penalty</th><th class="num">Time left</th><th class="num">Total</th></tr></thead><tbody>
+    ${rows.map((s) => `<tr><td class="num" style="font-size:1.2rem;font-weight:600">#${s.rank}</td><td><b>${esc(s.name)}</b></td><td class="num">${s.size}</td><td class="num">${cell(s.rounds[1])}</td><td class="num">${cell(s.rounds[2])}</td><td class="num">${cell(s.rounds[3])}</td><td class="num">${cell(s.rounds[4])}</td><td class="num">${s.objectives}/${S.scenario?.rounds.length || 4}</td><td class="num">${s.penalty}s</td><td class="num">${s.timeLeft}s</td><td class="num" style="font-size:1.25rem"><b>${s.points}</b></td></tr>`).join('')}</tbody></table>
     <p class="muted" style="padding:6px 10px;font-size:.82rem;margin:0">Round cells: routine + emergencies + objective + time bonus. Ties break on objectives, then fewest penalty seconds, then most time left.</p></div>` : '<div class="panel empty-state"><h2>No scores yet</h2><p>Standings fill in as soon as a round ends.</p></div>';
 }
 function updSettings() { $$('#score-form input, #score-form select').forEach((i) => { i.disabled = S.event.roundIndex >= 0; }); $('#score-save').disabled = S.event.roundIndex >= 0; }

@@ -172,17 +172,20 @@ const ROUTINE_POOL = [
   ['pressureRelease', () => 'press'],
 ];
 
+// Intensity per round. em / routine are [min, max] counts; the same pick applies to every crew.
 const ROUND_META = [
-  { n: 1, name: 'Systems Check',   duration: 90,  routineTarget: 10, objective: 'Clear 10 routine orders and stabilise every scheduled emergency.', relayP: 0.6, terseP: 0, eRelayP: 0.6 },
-  { n: 2, name: 'Engine Cascade',  duration: 110, routineTarget: 12, objective: 'Clear 12 routine orders and restore both engines.', relayP: 0.7, terseP: 0.25, eRelayP: 0.75 },
-  { n: 3, name: 'Emergency Jump',  duration: 120, routineTarget: 0,  objective: 'Restore the jump systems, clear the launch blockers and execute a synchronised jump.', relayP: 0.75, terseP: 0.45, eRelayP: 0.85 },
+  { n: 1, name: 'Systems Check',   duration: 90,  em: [10, 10], routine: [10, 10], relayP: 0.6,  terseP: 0,    eRelayP: 0.6,  maxActive: 4 },
+  { n: 2, name: 'Engine Cascade',  duration: 120, em: [12, 18], routine: [12, 18], relayP: 0.7,  terseP: 0.25, eRelayP: 0.75, maxActive: 5, until: 114 },
+  { n: 3, name: 'Emergency Jump',  duration: 120, em: [20, 25], routine: [20, 25], relayP: 0.75, terseP: 0.4,  eRelayP: 0.85, maxActive: 6, until: 100, jumpWindow: 3 },
+  { n: 4, name: 'Deep Space Jump', duration: 150, em: [30, 40], routine: [30, 40], relayP: 0.8,  terseP: 0.5,  eRelayP: 0.9,  maxActive: 8, until: 130, jumpWindow: 2 },
 ];
+const JUMP_TAIL = 20; // seconds kept free after the last deadline in a jump round, so a crew can still jump
 
 function mkEmergency(rng, round, key, onset, extra = {}) {
   const t = TEMPLATES[key];
   const built = t.build(rng);
   return {
-    uid: `r${round.n}-${key.toLowerCase()}-${onset}`,
+    uid: `r${round.n}-${key.toLowerCase()}-${onset}${extra.k != null ? '-' + extra.k : ''}`,
     key, name: t.name, system: t.system, onset, deadline: extra.deadline || t.deadline,
     mandatory: true, relay: extra.relay ?? rng.chance(round.eRelayP), burst: extra.burst || null,
     engine: t.engine || null, tag: extra.tag || null, dependsOn: extra.dependsOn || [],
@@ -190,7 +193,7 @@ function mkEmergency(rng, round, key, onset, extra = {}) {
   };
 }
 
-function routineSequence(rng, meta, count = 80) {
+function routineSequence(rng, meta, count = 160) {
   const out = []; let last = null;
   for (let i = 0; i < count; i++) {
     let entry; let n = 0;
@@ -202,71 +205,118 @@ function routineSequence(rng, meta, count = 80) {
 }
 
 const R1_POOL = ['CABIN_LEAK', 'HEADING_DRIFT', 'PRESSURE_DROP', 'SIGNAL_LOSS', 'COOLANT_FAILURE', 'THRUST_SPIKE', 'AUX_BROWNOUT'];
+// Extra alerts used to reach a round's count (no reroutes, dependencies or chains: those stay hand-placed).
+const FILL_POOL = ['CABIN_LEAK', 'HEADING_DRIFT', 'PRESSURE_DROP', 'SIGNAL_LOSS', 'COOLANT_FAILURE', 'THRUST_SPIKE', 'AUX_BROWNOUT',
+  'POWER_SURGE', 'PORT_STALL', 'STBD_STALL', 'COURSE_DRIFT', 'PENDING_DIAGNOSTIC', 'OVERHEAT', 'COURSE_CORRECTION'];
 
 function ownersOf(em, staffed) { const s = new Set(); for (const p of em.paths) for (const st of p.steps) if (!st.state) s.add(baseOwner(st.c, staffed)); return s; }
 function disjointAllLayouts(a, b) {
   return Object.values(LAYOUTS).every((L) => { const A = ownersOf(a, L), B = ownersOf(b, L); for (const x of A) if (B.has(x)) return false; return true; });
 }
+const overlaps = (a, b) => a.onset < b.onset + b.deadline && b.onset < a.onset + a.deadline;
+const actionKeys = (e) => new Set(e.paths.flatMap((p) => p.steps.filter((s) => !s.state).map((s) => `${s.c}=${s.v}`)));
+// Two live alerts must not be the same alert, and must not be clearable by one identical action.
+function clash(a, b) {
+  if (!overlaps(a, b)) return null;
+  if (a.key === b.key) return `${a.name} twice at once`;
+  const A = actionKeys(a); for (const k of actionKeys(b)) if (A.has(k)) return `${a.name} and ${b.name} share ${k}`;
+  return null;
+}
+function peakActive(ems) { let peak = 0; for (const p of ems) peak = Math.max(peak, ems.filter((e) => e.onset <= p.onset && p.onset < e.onset + e.deadline).length); return peak; }
+function fits(cand, ems, max) { return ems.every((e) => !clash(cand, e)) && peakActive(ems.concat([cand])) <= max; }
+
+// Adds alerts until the round reaches `count`. Some start together (bursts), the rest spread out.
+function fill(rng, meta, ems, count, from, until) {
+  for (let guard = 0; ems.length < count && guard < 3000; guard++) {
+    const key = rng.pick(FILL_POOL); const latest = until - TEMPLATES[key].deadline; if (latest < from) continue;
+    const onset = rng.chance(0.35) && ems.length ? rng.pick(ems).onset : rng.int(from, latest);
+    if (onset < from || onset > latest) continue;
+    const c = mkEmergency(rng, meta, key, onset, { k: ems.length });
+    if (fits(c, ems, meta.maxActive)) ems.push(c);
+  }
+  return ems.length === count;
+}
+const objectiveText = (meta, routine, count) => meta.jumpWindow
+  ? `Clear ${routine} routine orders and all ${count} emergencies, then execute a synchronised jump (both inputs within ${meta.jumpWindow}s).`
+  : meta.n === 2 ? `Clear ${routine} routine orders and stabilise all ${count} emergencies, including both engines.`
+  : `Clear ${routine} routine orders and stabilise all ${count} emergencies.`;
+function finish(rng, meta, ems) {
+  const routineTarget = rng.int(meta.routine[0], meta.routine[1]);
+  const { em, routine, maxActive, until, ...rest } = meta;
+  return { ...rest, routineTarget, emCount: [em[0], em[1]], routineRange: [routine[0], routine[1]], maxActive, objective: objectiveText(meta, routineTarget, ems.length),
+    emergencies: ems.sort((a, b) => a.onset - b.onset), routine: routineSequence(rng, meta), jump: !!meta.jumpWindow, jumpWindow: meta.jumpWindow || null };
+}
+function anchorsOk(ems) { for (let i = 0; i < ems.length; i++) for (let j = i + 1; j < ems.length; j++) if (clash(ems[i], ems[j])) return false; return true; }
 
 function buildRound1(rng) {
   const meta = ROUND_META[0];
-  for (let tries = 0; tries < 200; tries++) {
-    const pick = rng.shuffle(R1_POOL).slice(0, 4);
-    const t1 = rng.int(10, 18), t2 = rng.int(44, 54);
-    const ems = [
-      mkEmergency(rng, meta, pick[0], t1, { burst: 'A' }), mkEmergency(rng, meta, pick[1], t1, { burst: 'A' }),
-      mkEmergency(rng, meta, pick[2], t2, { burst: 'B' }), mkEmergency(rng, meta, pick[3], t2, { burst: 'B' }),
-    ];
-    if (!disjointAllLayouts(ems[0], ems[1]) || !disjointAllLayouts(ems[2], ems[3])) continue;
-    for (const b of ['A', 'B']) { const g = ems.filter((e) => e.burst === b); if (!g.some((e) => e.relay)) g[0].relay = true; }
-    return { ...meta, emergencies: ems, routine: routineSequence(rng, meta), jump: false };
+  for (let tries = 0; tries < 300; tries++) {
+    const ems = []; const s0 = rng.int(5, 8); let ok = true;
+    const bursts = meta.em[0] / 2;
+    for (let b = 0; b < bursts && ok; b++) {
+      const onset = s0 + b * 14; const label = String.fromCharCode(65 + b); let placed = false;
+      for (let t = 0; t < 60 && !placed; t++) {
+        const [k1, k2] = rng.shuffle(R1_POOL);
+        const a = mkEmergency(rng, meta, k1, onset, { burst: label }); const c = mkEmergency(rng, meta, k2, onset, { burst: label });
+        if (!disjointAllLayouts(a, c) || !fits(a, ems, meta.maxActive) || !fits(c, ems.concat([a]), meta.maxActive)) continue;
+        if (!a.relay && !c.relay) a.relay = true;
+        ems.push(a, c); placed = true;
+      }
+      ok = placed;
+    }
+    if (ok) return finish(rng, meta, ems);
   }
   throw new Error('Round 1 generation failed');
 }
 
 function buildRound2(rng) {
   const meta = ROUND_META[1];
-  const third = rng.pick(['CABIN_LEAK', 'PRESSURE_DROP', 'SIGNAL_LOSS']);
-  const firstEngine = rng.pick(['PORT_STALL', 'STBD_STALL']);
-  const secondEngine = firstEngine === 'PORT_STALL' ? 'STBD_STALL' : 'PORT_STALL';
-  const tA = rng.int(12, 18);
-  const ems = [
-    mkEmergency(rng, meta, 'POWER_SURGE', tA, { burst: 'A' }),
-    mkEmergency(rng, meta, firstEngine, tA, { burst: 'A', relay: true, dependsOn: [] }),
-    mkEmergency(rng, meta, third, tA, { burst: 'A' }),
-  ];
-  // Burst B: superseded instruction (+ diagnostic variant). Burst C: heat event with two recovery paths + second engine.
-  const swap = rng.chance(0.5);
-  const tB = swap ? rng.int(66, 72) : rng.int(40, 48);
-  const tC = swap ? rng.int(40, 46) : rng.int(66, 72);
-  const bVariant = rng.pick(['COURSE_CORRECTION', 'COURSE_CORRECTION+PENDING_DIAGNOSTIC']);
-  ems.push(mkEmergency(rng, meta, 'COURSE_CORRECTION', tB, { burst: 'B', relay: true }));
-  if (bVariant.includes('PENDING')) ems.push(mkEmergency(rng, meta, 'PENDING_DIAGNOSTIC', tB, { burst: 'B' }));
-  ems.push(mkEmergency(rng, meta, 'OVERHEAT', tC, { burst: 'C', relay: true }));
-  ems.push(mkEmergency(rng, meta, secondEngine, tC + rng.int(0, 3), { burst: 'C' }));
-  return { ...meta, emergencies: ems.sort((a, b) => a.onset - b.onset), routine: routineSequence(rng, meta), jump: false };
+  for (let tries = 0; tries < 300; tries++) {
+    const count = rng.int(meta.em[0], meta.em[1]);
+    const firstEngine = rng.pick(['PORT_STALL', 'STBD_STALL']); const secondEngine = firstEngine === 'PORT_STALL' ? 'STBD_STALL' : 'PORT_STALL';
+    const tA = rng.int(8, 14); const tB = rng.int(34, 70); const tC = rng.int(46, 90);
+    const ems = [
+      mkEmergency(rng, meta, 'POWER_SURGE', tA, { burst: 'A' }),                       // competes with the stall for Power
+      mkEmergency(rng, meta, firstEngine, tA, { burst: 'A', relay: true }),             // needs Power before Propulsion
+      mkEmergency(rng, meta, rng.pick(['CABIN_LEAK', 'PRESSURE_DROP', 'SIGNAL_LOSS']), tA, { burst: 'A' }),
+      mkEmergency(rng, meta, 'COURSE_CORRECTION', tB, { burst: 'B', relay: true }),     // instruction gets superseded
+      mkEmergency(rng, meta, 'OVERHEAT', tC, { burst: 'C', relay: true }),              // two valid recovery routes
+      mkEmergency(rng, meta, secondEngine, tC + rng.int(0, 3), { burst: 'C' }),
+    ];
+    if (!anchorsOk(ems) || peakActive(ems) > meta.maxActive) continue;
+    if (fill(rng, meta, ems, count, 3, meta.until)) return finish(rng, meta, ems);
+  }
+  throw new Error('Round 2 generation failed');
 }
 
-function buildRound3(rng) {
-  const meta = ROUND_META[2];
-  const chains = ['CHARGE_CHAIN', ...rng.shuffle(['NAV_CHAIN', 'HULL_CHAIN', 'THRUST_CHAIN']).slice(0, 2)];
-  const ems = chains.map((k) => mkEmergency(rng, meta, k, 3, { burst: 'A', tag: 'chain', relay: rng.chance(0.7) }));
-  const tL = rng.int(26, 32);
-  const lockout = mkEmergency(rng, meta, 'POWER_LOCKOUT', tL, { burst: 'B', relay: true });
-  const partner = mkEmergency(rng, meta, rng.pick(['HEADING_DRIFT', 'COURSE_DRIFT']), tL, { burst: 'B' });
-  const misfire = mkEmergency(rng, meta, 'ENGINE_MISFIRE', tL + rng.int(1, 3), { burst: 'B', dependsOn: [lockout.uid] });
-  ems.push(lockout, partner, misfire);
-  const tC = rng.int(54, 62);
-  const blockers = rng.shuffle(['PRESSURE_DROP', 'SIGNAL_LOSS', 'CABIN_LEAK', 'COOLANT_FAILURE']).slice(0, 2);
-  for (const k of blockers) ems.push(mkEmergency(rng, meta, k, tC, { burst: 'C', tag: 'blocker' }));
-  return { ...meta, emergencies: ems, routine: routineSequence(rng, meta), jump: true };
+function buildJumpRound(rng, meta, chainCount, blockerCount) {
+  for (let tries = 0; tries < 400; tries++) {
+    const count = rng.int(meta.em[0], meta.em[1]);
+    const chains = ['CHARGE_CHAIN', ...rng.shuffle(['NAV_CHAIN', 'HULL_CHAIN', 'THRUST_CHAIN']).slice(0, chainCount - 1)];
+    const ems = chains.map((k) => mkEmergency(rng, meta, k, 3, { burst: 'A', tag: 'chain', relay: rng.chance(0.7) }));
+    const tL = rng.int(20, 30);
+    const lockout = mkEmergency(rng, meta, 'POWER_LOCKOUT', tL, { burst: 'B', relay: true });            // reroutes Aux to a busy station
+    const partner = mkEmergency(rng, meta, rng.pick(['HEADING_DRIFT', 'COURSE_DRIFT']), tL, { burst: 'B' });
+    const misfire = mkEmergency(rng, meta, 'ENGINE_MISFIRE', tL + rng.int(1, 3), { burst: 'B', dependsOn: [lockout.uid] });
+    ems.push(lockout, partner, misfire);
+    const tC = rng.int(Math.round(meta.until * 0.55), meta.until - 22);
+    for (const k of rng.shuffle(['PRESSURE_DROP', 'SIGNAL_LOSS', 'CABIN_LEAK', 'COOLANT_FAILURE']).slice(0, blockerCount)) ems.push(mkEmergency(rng, meta, k, tC, { burst: 'C', tag: 'blocker' }));
+    if (!anchorsOk(ems) || peakActive(ems) > meta.maxActive) continue;
+    if (fill(rng, meta, ems, count, 3, meta.until)) return finish(rng, meta, ems);
+  }
+  throw new Error(`Round ${meta.n} generation failed`);
 }
+const buildRound3 = (rng) => buildJumpRound(rng, ROUND_META[2], 3, 2);
+const buildRound4 = (rng) => buildJumpRound(rng, ROUND_META[3], 4, 3);
 
 // ---------- validation ----------
 function validateScenario(sc) {
   const errors = [];
   for (const r of sc.rounds) {
     const ids = new Set(r.emergencies.map((e) => e.uid));
+    if (ids.size !== r.emergencies.length) errors.push(`R${r.n}: duplicate emergency ids`);
+    if (r.emCount && (r.emergencies.length < r.emCount[0] || r.emergencies.length > r.emCount[1])) errors.push(`R${r.n}: ${r.emergencies.length} emergencies, outside ${r.emCount.join('–')}`);
+    if (r.routineRange && (r.routineTarget < r.routineRange[0] || r.routineTarget > r.routineRange[1])) errors.push(`R${r.n}: routine target outside range`);
     // controls exist + values valid
     for (const e of r.emergencies) for (const p of e.paths) for (const s of p.steps) {
       if (!CONTROLS[s.c]) errors.push(`R${r.n} ${e.key}: unknown control ${s.c}`);
@@ -281,22 +331,22 @@ function validateScenario(sc) {
       const dep = r.emergencies.find((x) => x.uid === d); if (!dep) continue;
       if (dep.onset + 4 > e.onset + e.deadline) errors.push(`R${r.n} ${e.key}: deadline expires before its dependency can be met`);
     }
-    // every mandatory event appears and can finish inside the round
-    for (const e of r.emergencies) if (e.onset + e.deadline > r.duration - 6) errors.push(`R${r.n} ${e.key}: deadline runs past the round`);
-    if (r.routineTarget > r.duration / 6) errors.push(`R${r.n}: routine target unreachable`);
+    // every mandatory event appears and can finish inside the round (jump rounds keep time to jump)
+    const tail = r.jump ? JUMP_TAIL : 6;
+    for (const e of r.emergencies) if (e.onset + e.deadline > r.duration - tail) errors.push(`R${r.n} ${e.key}: deadline runs past the round`);
+    if (r.routineTarget > r.duration / 3) errors.push(`R${r.n}: routine target unreachable`);
+    // overlapping alerts: never the same alert twice, never cleared by one shared action, never above the live cap
+    for (let i = 0; i < r.emergencies.length; i++) for (let j = i + 1; j < r.emergencies.length; j++) { const c = clash(r.emergencies[i], r.emergencies[j]); if (c) errors.push(`R${r.n}: ${c}`); }
+    if (r.maxActive && peakActive(r.emergencies) > r.maxActive) errors.push(`R${r.n}: more than ${r.maxActive} emergencies live at once`);
     // layouts
     for (const [lname, L] of Object.entries(LAYOUTS)) {
       for (const e of r.emergencies) {
         if (e.reroute && !L.includes(e.reroute.to)) errors.push(`R${r.n} ${e.key}: reroute target missing in layout ${lname}`);
-        for (const p of e.paths) for (const s of p.steps) {
-          const owner = baseOwner(s.c, L);
-          if (!L.includes(owner)) errors.push(`R${r.n} ${e.key}: ${s.c} has no owner in layout ${lname}`);
-          // a step may not need a control while a reroute has moved it to a station that is not this layout's
-        }
+        for (const p of e.paths) for (const s of p.steps) if (!L.includes(baseOwner(s.c, L))) errors.push(`R${r.n} ${e.key}: ${s.c} has no owner in layout ${lname}`);
       }
-      if (r.n === 1) for (const b of ['A', 'B']) {
-        const g = r.emergencies.filter((e) => e.burst === b);
-        if (g.length !== 2) errors.push('R1 burst size'); else if (!disjointAllLayouts(g[0], g[1])) errors.push(`R1 burst ${b} shares a station in layout ${lname}`);
+      if (r.n === 1) {
+        const bursts = [...new Set(r.emergencies.map((e) => e.burst))];
+        for (const b of bursts) { const g = r.emergencies.filter((e) => e.burst === b); if (!b || g.length !== 2) errors.push('R1 bursts must be pairs'); else if (!disjointAllLayouts(g[0], g[1])) errors.push(`R1 burst ${b} shares a station in layout ${lname}`); }
       }
       if (r.n === 2) {
         const A = r.emergencies.filter((e) => e.burst === 'A');
@@ -309,15 +359,13 @@ function validateScenario(sc) {
       if (!r.emergencies.some((e) => e.paths.length >= 2)) errors.push('R2 lacks an alternate recovery path');
       const engines = new Set(r.emergencies.map((e) => e.engine).filter(Boolean)); if (engines.size < 2) errors.push('R2 must stall both engines');
     }
-    if (r.n === 3) {
-      if (r.emergencies.filter((e) => e.tag === 'chain').length !== 3) errors.push('R3 needs three chains');
-      if (!r.emergencies.some((e) => e.reroute)) errors.push('R3 needs a reroute');
-      // stacked alerts: burst B must start before chains expire
+    if (r.jump) {
+      if (r.emergencies.filter((e) => e.tag === 'chain').length < 3) errors.push(`R${r.n} needs at least three repair chains`);
+      if (!r.emergencies.some((e) => e.reroute)) errors.push(`R${r.n} needs a reroute`);
       const chainEnd = Math.min(...r.emergencies.filter((e) => e.tag === 'chain').map((e) => e.onset + e.deadline));
       const bStart = Math.min(...r.emergencies.filter((e) => e.burst === 'B').map((e) => e.onset));
-      if (bStart >= chainEnd) errors.push('R3 alerts are not stacked');
-      // the jump inputs must never be rerouted
-      if (r.emergencies.some((e) => e.reroute && ['courseLock', 'jumpIgn'].includes(e.reroute.control))) errors.push('R3 reroutes a jump input');
+      if (bStart >= chainEnd) errors.push(`R${r.n} alerts are not stacked`);
+      if (r.emergencies.some((e) => e.reroute && ['courseLock', 'jumpIgn'].includes(e.reroute.control))) errors.push(`R${r.n} reroutes a jump input`);
     }
   }
   return errors;
@@ -335,7 +383,8 @@ function fingerprintOf(sc) {
 function generateScenario(seed, avoidFingerprints = new Set()) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const rng = makeRng(`${seed}#${attempt}`);
-    const sc = { seed, attempt, rounds: [buildRound1(rng), buildRound2(rng), buildRound3(rng)] };
+    let sc;
+    try { sc = { seed, attempt, rounds: [buildRound1(rng), buildRound2(rng), buildRound3(rng), buildRound4(rng)] }; } catch { continue; }
     const errors = validateScenario(sc);
     if (errors.length) continue;
     sc.fingerprint = fingerprintOf(sc);
@@ -461,7 +510,7 @@ class Game {
     const ev = this.mustEvent();
     if (!ev.scenario) throw new Error('Generate a scenario first.');
     if (!['setup', 'results'].includes(ev.clock.status)) throw new Error('A round is already in progress.');
-    if (ev.roundIndex >= 2) throw new Error('All three rounds are complete.');
+    if (ev.roundIndex >= ev.scenario.rounds.length - 1) throw new Error(`All ${ev.scenario.rounds.length} rounds are complete.`);
     if (ev.teams.size === 0) throw new Error('Add at least one crew.');
     if (ev.roundIndex < 0) {
       const bad = [...ev.teams.values()].map((t) => [t, this.teamCheck(t)]).filter(([, i]) => i.length);
@@ -624,7 +673,7 @@ class Game {
 
   resolveEmergency(team, e, path, operator, el) {
     const run = team.run; e.status = 'resolved'; e.resolvedAt = el;
-    let pts = 0; if (!e.scored) { e.scored = true; run.resolved += 1; pts = this.event.scoring.emergency; }
+    let pts = 0; if (!e.scored && e.key !== 'JUMP') { e.scored = true; run.resolved += 1; pts = this.event.scoring.emergency; } // the jump is the objective, not an emergency
     if (e.reroute && run.reroutes[e.reroute.control]?.uid === e.uid) { /* reroute stays until its timer ends */ }
     const rec = this.event.players.get(e.recipientId);
     this.log(team, el, 'resolved', `${e.name} resolved${path.label ? ` via ${path.label}` : ''} · instruction on ${rec?.name} (${STATIONS[rec?.station]?.name}) · final input by ${operator?.name || 'system'}${e.reissues ? ` · after ${e.reissues} reissue${e.reissues > 1 ? 's' : ''}` : ''}`);
@@ -710,7 +759,7 @@ class Game {
     // jump window
     if (r.jump && !run.jumpOpen) {
       const last = Math.max(...r.emergencies.map((e) => e.onset));
-      const allIn = el >= last && r.emergencies.every((s) => run.emergencies.find((e) => e.uid === s.uid)?.status === 'resolved');
+      const allIn = el >= last && run.routineDone >= (r.routineTarget || 0) && r.emergencies.every((s) => run.emergencies.find((e) => e.uid === s.uid)?.status === 'resolved');
       if (allIn) this.openJump(team, el);
     }
     // replaced notes expiry
@@ -719,7 +768,7 @@ class Game {
     this.checkObjective(team, r, el);
   }
 
-  effectiveDeadline(spec, r) { return paced(spec.deadline, this.event?.scoring.pace || 1, r.duration - spec.onset - 3); }
+  effectiveDeadline(spec, r) { return paced(spec.deadline, this.event?.scoring.pace || 1, r.duration - spec.onset - (r.jump ? 12 : 3)); }
   activateEmergency(team, e, el) {
     const run = team.run; const pace = this.event.scoring.pace || 1;
     e.deadline = this.effectiveDeadline(e, this.round);
@@ -760,11 +809,11 @@ class Game {
   openJump(team, el) {
     const run = team.run; run.jumpOpen = true;
     const e = { uid: `r3-jump`, key: 'JUMP', name: 'Jump Window', system: 'Navigation · Propulsion', onset: el, deadline: null, mandatory: true, relay: false, everyone: true,
-      paths: [{ kind: 'sync', label: 'Synchronised jump', window: 3, steps: [{ c: 'courseLock', v: 'press' }, { c: 'jumpIgn', v: 'press' }] }], onsetEffects: {} };
+      paths: [{ kind: 'sync', label: 'Synchronised jump', window: this.round.jumpWindow || 3, steps: [{ c: 'courseLock', v: 'press' }, { c: 'jumpIgn', v: 'press' }] }], onsetEffects: {} };
     e.status = 'active'; e.activatedAt = el; e.deadlineAt = null; e.progress = [{ idx: 0, holdStart: null, sync: {} }];
     const nav = this.playerAt(team, this.ownerOf(team, 'courseLock')); e.recipientId = nav?.id;
     run.emergencies.push(e);
-    this.log(team, el, 'alert', 'Jump window open · Course Lock + Jump Ignition within 3s');
+    this.log(team, el, 'alert', `Jump window open · Course Lock + Jump Ignition within ${this.round.jumpWindow || 3}s`);
     for (const pl of this.teamPlayers(team)) this.onFlash(pl.id, 'alarm', 'JUMP WINDOW OPEN');
   }
 
@@ -773,7 +822,7 @@ class Game {
     for (let guard = 0; guard < 8; guard++) {
       const spec = r.routine[run.routineIdx % r.routine.length];
       // a routine order never lands on a control an active emergency is using: skip it
-      if (run.emergencies.some((e) => e.status === 'active' && e.paths.some((p) => p.steps.some((s) => s.c === spec.c)))) { run.routineIdx += 1; run.headBlockedSince = null; continue; }
+      if (this.pendingOn(team, spec.c).some((x) => x.kind === 'em')) { run.routineIdx += 1; run.headBlockedSince = null; continue; }
       const owner = this.ownerOf(team, spec.c);
       const free = players.filter((p) => !run.playerOrder[p.id]);
       if (!free.length) { run.headBlockedSince = null; return; }
@@ -838,7 +887,7 @@ class Game {
     const lines = [head.join(',')]; const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
     for (const t of ev.teams.values()) {
       let cum = 0; const size = t.staffed ? t.staffed.length : this.teamPlayers(t).length;
-      for (const n of [1, 2, 3]) {
+      for (const n of ev.scenario.rounds.map((r) => r.n)) {
         const r = t.results[n]; if (!r) continue; cum += r.pts.total;
         lines.push([q(ev.name), q(t.name), size, n, q(ev.scenario.rounds[n - 1].name), r.routine, r.emergencies, r.missed, r.wrong, r.penalty, r.objective ? 'yes' : 'no', r.timeLeft, r.pts.routine, r.pts.emergency, r.pts.objective, r.pts.time, r.pts.total, cum, ranks[t.id]].join(','));
       }
@@ -888,7 +937,7 @@ function clockView() {
   const ev = game.event; const r = game.round;
   return { status: ev?.clock.status || 'none', elapsed: game.elapsed(), countdown: game.countdownLeft(), scale: timeScale, round: r ? r.n : 0, duration: r?.duration || 0, serverNow: Date.now() };
 }
-function roundView() { const r = game.round; return r ? { n: r.n, name: r.name, duration: r.duration, objective: r.objective, routineTarget: r.routineTarget, jump: r.jump } : null; }
+function roundView() { const r = game.round; return r ? { n: r.n, of: game.event.scenario.rounds.length, name: r.name, duration: r.duration, objective: r.objective, routineTarget: r.routineTarget, jump: r.jump, jumpWindow: r.jumpWindow || null, emCount: r.emergencies.length } : null; }
 function teamPublic(team) {
   return { id: team.id, name: team.name, code: displayCode(team.code), size: team.staffed ? team.staffed.length : team.playerIds.length,
     players: game.teamPlayers(team).map((p) => ({ id: p.id, name: p.name, station: p.station, ready: p.ready, connected: p.connected > 0 })) };
@@ -902,7 +951,7 @@ function runSummary(team) {
 function playerView(pid) {
   const ev = game.event; const p = ev?.players.get(pid); if (!p) return { phase: 'join' };
   const team = ev.teams.get(p.teamId); const run = team.run; const el = game.elapsed(); const status = ev.clock.status;
-  const phase = ev.roundIndex < 0 ? 'lobby' : status === 'results' ? (ev.roundIndex >= 2 ? 'final' : 'results') : status;
+  const phase = ev.roundIndex < 0 ? 'lobby' : status === 'results' ? (ev.roundIndex >= ev.scenario.rounds.length - 1 ? 'final' : 'results') : status;
   const view = { phase, me: { id: p.id, name: p.name, station: p.station, ready: p.ready }, team: teamPublic(team), stations: stationMeta, round: roundView(), clock: clockView(), eventName: ev.name, scoring: ev.scoring };
   // controls this player owns (lobby: home station controls for practice)
   const staffedNow = [...new Set([...CORE, ...game.teamPlayers(team).map((x) => x.station).filter(Boolean)])];
@@ -955,7 +1004,7 @@ function facView() {
     saved: storage.read('scenarios', []).map(({ scenario, ...m }) => m), stations: stationMeta, defaults: DEFAULT_SCORING };
 }
 function previewScenario(sc) {
-  return { seed: sc.seed, fingerprint: sc.fingerprint, pace: game.event?.scoring.pace || 1, rounds: sc.rounds.map((r) => ({ n: r.n, name: r.name, duration: r.duration, objective: r.objective, routineTarget: r.routineTarget, jump: r.jump,
+  return { seed: sc.seed, fingerprint: sc.fingerprint, pace: game.event?.scoring.pace || 1, rounds: sc.rounds.map((r) => ({ n: r.n, name: r.name, duration: r.duration, objective: r.objective, routineTarget: r.routineTarget, jump: r.jump, jumpWindow: r.jumpWindow || null, maxActive: r.maxActive || null,
     routineCount: r.routine.length, relayShare: Math.round((r.routine.filter((x) => x.relay).length / r.routine.length) * 100), terseShare: Math.round((r.routine.filter((x) => x.terse).length / r.routine.length) * 100),
     emergencies: r.emergencies.map((e) => ({ uid: e.uid, key: e.key, name: e.name, system: e.system, onset: e.onset, deadline: game.effectiveDeadline(e, r), burst: e.burst, tag: e.tag, relay: e.relay,
       paths: e.paths.map((p) => ({ kind: p.kind, label: p.label || null, window: p.window || null, steps: p.steps.map((s) => (s.state ? `wait: ${CONTROLS[s.c].label} ${fmtValue(s.c, s.v)}` : stepText(s.c, s.v)) + (s.hold ? ` (hold ${s.hold}s)` : '')) })),
@@ -966,7 +1015,7 @@ function previewScenario(sc) {
 function projectorView() {
   const ev = game.event; if (!ev) return { event: null };
   const standings = game.standings();
-  return { event: { name: ev.name, roundIndex: ev.roundIndex, published: ev.published }, clock: clockView(), round: roundView(),
+  return { event: { name: ev.name, roundIndex: ev.roundIndex, published: ev.published, rounds: ev.scenario ? ev.scenario.rounds.length : 4 }, clock: clockView(), round: roundView(),
     live: [...ev.teams.values()].map((t) => ({ id: t.id, name: t.name, code: ev.roundIndex < 0 ? displayCode(t.code) : null, size: t.staffed ? t.staffed.length : t.playerIds.length, run: runSummary(t) })),
     standings: ev.published ? standings : null, bySize: ev.published ? Object.fromEntries([...new Set(standings.map((s) => s.size))].sort().map((s) => [s, game.standings(s)])) : null };
 }

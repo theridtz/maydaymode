@@ -46,8 +46,8 @@ tr.selected { background: rgba(255, 178, 36, 0.07); }
 .tl-axis { position: absolute; top: 0; left: 0; right: 0; height: 18px; font-family: var(--f-mono); font-size: 0.72rem; color: var(--muted); }
 .tl-axis span { position: absolute; transform: translateX(-50%); }
 .tl-lanes { display: grid; gap: 6px; position: relative; background-image: linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: calc(100% / 6) 100%; padding: 4px 0; }
-.tl-lane { position: relative; height: 30px; }
-.tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 7px; padding: 0 8px; display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; background: rgba(255, 79, 63, 0.22); border: 1px solid rgba(255, 79, 63, 0.7); color: #ffd3cf; }
+.tl-lane { position: relative; height: 26px; }
+.tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 6px; padding: 0 6px; font-size: 0.72rem !important; display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; background: rgba(255, 79, 63, 0.22); border: 1px solid rgba(255, 79, 63, 0.7); color: #ffd3cf; }
 .tl-bar[data-burst='B'] { background: rgba(255, 178, 36, 0.18); border-color: rgba(255, 178, 36, 0.7); color: #ffe2a8; }
 .tl-bar[data-burst='C'] { background: rgba(76, 201, 255, 0.16); border-color: rgba(76, 201, 255, 0.7); color: #cdeeff; }
 .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--green); box-shadow: 0 0 10px var(--green); }
