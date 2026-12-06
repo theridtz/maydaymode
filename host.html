@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06080b">
+<title>MAYDAY MODE · Facilitator</title>
+<meta name="description" content="Run MAYDAY MODE: create crews, generate the scenario, start rounds and track every team live.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/host.css">
+</head>
+<body>
+<a class="skip-link" href="#page">Skip to dashboard</a>
+
+<section id="v-login" class="login hidden">
+  <form id="login-form" class="panel" autocomplete="off">
+    <div class="wordmark"><span class="mark" id="mark1"></span>MAYDAY MODE</div>
+    <h1 style="font-size:1.8rem">Facilitator sign-in</h1>
+    <p class="muted" style="margin:0">Static build: no PIN needed. Use the PIN printed when the server started, or the one set in <span class="mono">FACILITATOR_PIN</span>.</p>
+    <div class="field"><label for="pin">Facilitator PIN</label><input id="pin" class="input mono" type="password" inputmode="numeric" required autocomplete="current-password"></div>
+    <p class="form-err" id="login-err" role="alert" style="color:var(--red);margin:0;min-height:1.4em"></p>
+    <button class="btn btn-primary" type="submit">Sign in</button>
+  </form>
+</section>
+
+<div id="v-app" class="hidden">
+  <header class="top">
+    <div class="top-in">
+      <div class="wordmark"><span class="mark" id="mark2"></span><span class="sr-only">MAYDAY MODE</span></div>
+      <div class="ev"><span class="label" id="ev-label">Event</span><b id="ev-name">No event</b></div>
+      <span class="status-pill" id="status-pill">Setup</span>
+      <span class="chip hidden" id="room-chip" title="Players connect to this browser tab. Keep it open."></span>
+      <span class="spacer"></span>
+      <div class="clock-block"><span class="label" id="clock-label">Round clock</span><span class="clock-big" id="clock">--:--</span></div>
+      <div class="actions" id="top-actions"></div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Dashboard sections" id="tabs"></nav>
+  </header>
+  <main id="page" class="page"></main>
+</div>
+
+<div id="modal-root"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="js/vendor/peerjs.min.js"></script>
+<script src="js/vendor/qrcode.js"></script>
+<script src="js/net.js"></script>
+<script src="js/mayday-core.js"></script>
+<script src="js/host-net.js"></script>
+<script src="js/common.js"></script>
+<script src="js/host.js"></script>
+</body>
+</html>

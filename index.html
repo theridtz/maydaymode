@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06080b">
+<title>MAYDAY MODE · Crew communication game</title>
+<meta name="description" content="A live multiplayer spacecraft emergency game for 4–6 player crews. Orders land on the wrong screens. Talk fast or drift.">
+<meta property="og:title" content="MAYDAY MODE">
+<meta property="og:description" content="A live multiplayer spacecraft emergency game for 4–6 player crews.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .home { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; position: relative; overflow: hidden; isolation: isolate; }
+  .home::before { content: ''; position: absolute; inset: 0; z-index: -2; background:
+    radial-gradient(1px 1px at 12% 22%, #fff8, transparent), radial-gradient(1px 1px at 72% 12%, #fff6, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #fff7, transparent),
+    radial-gradient(1px 1px at 88% 58%, #fff5, transparent), radial-gradient(1px 1px at 22% 84%, #fff6, transparent), radial-gradient(1.5px 1.5px at 58% 34%, #fff5, transparent),
+    radial-gradient(1px 1px at 6% 52%, #fff5, transparent), radial-gradient(1px 1px at 94% 88%, #fff6, transparent); }
+  .radar { position: absolute; z-index: -1; right: -18vmin; top: 50%; width: 90vmin; aspect-ratio: 1; transform: translateY(-50%); border-radius: 50%;
+    background: repeating-radial-gradient(circle, transparent 0 11.5%, rgba(76, 201, 255, 0.10) 11.5% 11.8%), conic-gradient(from 0deg, rgba(255, 79, 63, 0.0), rgba(255, 79, 63, 0.22) 12%, transparent 13%);
+    border: 1px solid rgba(76, 201, 255, 0.12); animation: sweep 3.2s linear infinite; mask: radial-gradient(circle, #000 60%, transparent 71%); }
+  @keyframes sweep { to { transform: translateY(-50%) rotate(360deg); } }
+  .nav { display: flex; justify-content: space-between; align-items: center; padding: 18px clamp(18px, 4vw, 48px); gap: 12px; }
+  .nav a.btn { min-height: 44px; }
+  .hero { display: grid; align-content: center; gap: 28px; padding: 12px clamp(18px, 4vw, 48px) 40px; max-width: 1200px; width: 100%; margin: 0 auto; }
+  .kicker { display: inline-flex; gap: 10px; align-items: center; font-family: var(--f-display); font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--red); font-size: 0.85rem; }
+  .kicker .blink { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 12px var(--red); animation: blink 1.2s steps(2, jump-none) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .hero h1 { font-size: clamp(3.4rem, 13vw, 9.5rem); line-height: 0.86; letter-spacing: 0.01em; text-transform: uppercase; }
+  .hero h1 span { display: block; color: var(--amber); }
+  .hero p.lede { font-size: clamp(1.05rem, 2.2vw, 1.35rem); color: var(--ink-2); max-width: 38ch; margin: 0; }
+  .join-box { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 10px; width: min(520px, 100%); }
+  .join-box input { font-family: var(--f-mono); font-size: 1.6rem; letter-spacing: 0.35em; text-transform: uppercase; text-align: center; min-height: 60px; }
+  .join-box .btn { min-height: 60px; padding: 0 22px; }
+  .roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 clamp(18px, 4vw, 48px) 28px; max-width: 1200px; width: 100%; margin: 0 auto; }
+  .role { padding: 18px; display: grid; gap: 8px; text-decoration: none; color: inherit; transition: transform 160ms var(--ease-out), border-color 160ms ease; }
+  .role:active { transform: scale(0.98); }
+  @media (hover: hover) and (pointer: fine) { .role:hover { transform: translateY(-2px); border-color: var(--line-2); } }
+  .role .ic { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--panel-3); color: var(--amber); }
+  .role h2 { font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .role p { margin: 0; color: var(--ink-2); font-size: 0.95rem; }
+  .role .go { display: inline-flex; gap: 6px; align-items: center; color: var(--amber); font-family: var(--f-display); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.85rem; }
+  .hero-enter > * { animation: rise 600ms var(--ease-out) both; }
+  .hero-enter > *:nth-child(2) { animation-delay: 60ms; } .hero-enter > *:nth-child(3) { animation-delay: 120ms; } .hero-enter > *:nth-child(4) { animation-delay: 180ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  @media (max-width: 760px) { .roles { grid-template-columns: 1fr; } .radar { right: -40vmin; opacity: 0.6; } }
+  @media (prefers-reduced-motion: reduce) { .radar, .kicker .blink { animation: none; } }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#join">Skip to join</a>
+<div class="home">
+  <div class="radar" aria-hidden="true"></div>
+  <header class="nav">
+    <div class="wordmark"><span class="mark" id="mk"></span>MAYDAY MODE</div>
+    <a class="btn btn-ghost btn-sm" href="host.html">Facilitator</a>
+  </header>
+  <main class="hero hero-enter">
+    <span class="kicker"><span class="blink" aria-hidden="true"></span>Hull breach · all crews to stations</span>
+    <h1>Mayday <span>Mode</span></h1>
+    <p class="lede">A live crew game for 4 to 6 players. Every phone holds different controls, and the orders land on the wrong screens. Talk fast or drift.</p>
+    <form class="panel join-box" id="join" action="play.html" method="get" aria-label="Join a crew">
+      <label class="sr-only" for="code">Crew code</label>
+      <input class="input" id="code" name="code" maxlength="8" placeholder="CODE" autocapitalize="characters" autocomplete="off" required>
+      <button class="btn btn-primary" type="submit">Join crew</button>
+    </form>
+  </main>
+  <nav class="roles" aria-label="Other ways in">
+    <a class="panel role" href="play.html"><span class="ic" id="ic1"></span><h2>Crew member</h2><p>Grab a station, practise your panel, then keep the ship alive for three rounds.</p><span class="go">Open console</span></a>
+    <a class="panel role" href="host.html"><span class="ic" id="ic2"></span><h2>Facilitator</h2><p>Create crews, generate one fair scenario, start every round from one button.</p><span class="go">Open dashboard</span></a>
+    <a class="panel role" href="screen.html"><span class="ic" id="ic3"></span><h2>Projector</h2><p>Join codes, live crew progress and the leaderboard for the big screen.</p><span class="go">Open projector</span></a>
+  </nav>
+</div>
+<script>window.MAYDAY_STATIC = {};</script>
+<script src="js/common.js"></script>
+<script>
+  $('#mk').innerHTML = icon('alert'); $('#ic1').innerHTML = icon('users'); $('#ic2').innerHTML = icon('sliders'); $('#ic3').innerHTML = icon('monitor');
+  for (const g of $$('.go')) g.insertAdjacentHTML('beforeend', icon('arrow'));
+  $('#code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06080b">
+<title>MAYDAY MODE · Projector</title>
+<meta name="description" content="Projector view for MAYDAY MODE: join codes, live crew progress and published standings.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  body { overflow: hidden; }
+  .scr { height: 100dvh; display: grid; grid-template-rows: auto 1fr; padding: clamp(20px, 3vw, 48px); gap: clamp(16px, 2.4vw, 36px); }
+  .scr-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+  .scr-top h1 { font-size: clamp(2rem, 4.4vw, 4.6rem); text-transform: uppercase; letter-spacing: 0.03em; }
+  .scr-top .sub { font-size: clamp(1rem, 1.5vw, 1.5rem); color: var(--ink-2); margin-top: 8px; }
+  .scr-clock { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: clamp(4rem, 10vw, 10rem); font-weight: 600; line-height: 0.9; }
+  .scr-clock.low { color: var(--red); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: clamp(12px, 1.6vw, 24px); align-content: start; overflow: hidden; }
+  .tile { padding: clamp(16px, 1.8vw, 28px); display: grid; gap: 14px; align-content: start; }
+  .tile h2 { font-size: clamp(1.4rem, 2.2vw, 2.4rem); }
+  .tile .code { font-family: var(--f-mono); font-size: clamp(2.2rem, 4.2vw, 4.8rem); font-weight: 600; letter-spacing: 0.08em; color: var(--amber); line-height: 1; }
+  .tile .qr { width: clamp(120px, 12vw, 200px); aspect-ratio: 1; background: #fff; border-radius: 12px; padding: 8px; }
+  .tile .row { display: flex; justify-content: space-between; align-items: center; gap: 14px; font-size: clamp(1rem, 1.3vw, 1.35rem); }
+  .tile .big { font-family: var(--f-mono); font-size: clamp(2rem, 3.4vw, 3.6rem); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .prog { height: 12px; border-radius: 6px; background: var(--panel-3); overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--amber); transition: width 400ms var(--ease-out); }
+  .alarm { display: inline-flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: 999px; background: var(--red); color: #fff; font-family: var(--f-display); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: clamp(0.85rem, 1vw, 1.1rem); }
+  .done { color: var(--green); font-family: var(--f-display); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .center { display: grid; place-items: center; text-align: center; gap: 18px; }
+  .giant { font-family: var(--f-mono); font-size: clamp(10rem, 30vw, 28rem); line-height: 0.85; font-weight: 600; color: var(--amber); }
+  .board { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: clamp(16px, 2vw, 32px); align-content: start; overflow: hidden; }
+  .lb { padding: clamp(14px, 1.6vw, 24px); display: grid; gap: 8px; align-content: start; }
+  .lb h2 { font-size: clamp(1rem, 1.3vw, 1.3rem); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .lb-row { display: grid; grid-template-columns: 3.2em 1fr auto auto; gap: 16px; align-items: center; padding: clamp(10px, 1.1vw, 16px) 14px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); font-size: clamp(1.1rem, 1.6vw, 1.8rem);
+    transition: transform 300ms var(--ease-out), opacity 300ms var(--ease-out); }
+  @starting-style { .lb-row { opacity: 0; transform: translateY(8px); } }
+  .lb-row.first { border-color: var(--amber); background: linear-gradient(90deg, rgba(255, 178, 36, 0.14), var(--bg-2)); }
+  .lb-row .rk { font-family: var(--f-mono); font-weight: 600; color: var(--amber); }
+  .lb-row .pts { font-family: var(--f-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lb-small .lb-row { font-size: clamp(0.95rem, 1.2vw, 1.3rem); }
+  .paused-banner { position: fixed; inset: auto 0 0 0; padding: 16px; text-align: center; background: var(--amber); color: var(--amber-ink); font-family: var(--f-display); font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; font-size: clamp(1rem, 1.6vw, 1.6rem); }
+  .stripe-top { height: 10px; border-radius: 5px; background: repeating-linear-gradient(-45deg, var(--amber) 0 14px, #15100a 14px 28px); }
+</style>
+</head>
+<body>
+<main class="scr" id="scr" aria-live="polite"></main>
+<div class="paused-banner hidden" id="paused">Paused · every clock is frozen</div>
+<script src="js/vendor/peerjs.min.js"></script>
+<script src="js/vendor/qrcode.js"></script>
+<script src="js/net.js"></script>
+<script src="js/common.js"></script>
+<script>
+const socket = io({ transports: ['websocket', 'polling'] });
+let P = null;
+socket.on('connect', () => socket.emit('projector:join'));
+if (STATIC && !new URLSearchParams(location.search).get('room')) $('#scr').innerHTML = '<div class="center"><div><h1 style="font-size:clamp(2.4rem,5vw,4.6rem);text-transform:uppercase">Open from the dashboard</h1><p class="muted" style="font-size:1.3rem">Use the Projector button on the facilitator dashboard so this screen knows which room to show.</p></div></div>';
+socket.on('projector:state', (s) => { P = s; Clock.set(s.clock || { status: 'none', elapsed: 0, scale: 1 }); render(); });
+
+function render() {
+  const root = $('#scr'); const ev = P.event; const c = P.clock || {}; const r = P.round;
+  $('#paused').classList.toggle('hidden', c.status !== 'paused');
+  let html = '';
+  if (!ev) html = `<div class="scr-top"><div class="wordmark"><span class="mark">${icon('alert')}</span>MAYDAY MODE</div></div><div class="center"><div><h1 style="font-size:clamp(3rem,7vw,7rem);text-transform:uppercase">Stand by</h1><p class="muted" style="font-size:1.5rem">The facilitator is setting up the event.</p></div></div>`;
+  else if (ev.roundIndex < 0) {
+    html = `<div class="scr-top"><div><div class="stripe-top" style="width:180px;margin-bottom:16px"></div><h1>${esc(ev.name)}</h1><p class="sub">Scan your crew's code or open <b class="mono" style="color:var(--ink)">${esc(joinBase())}</b> and type it in.</p></div><div class="wordmark"><span class="mark">${icon('alert')}</span>MAYDAY MODE</div></div>
+    <div class="tiles">${P.live.map((t) => { const link = joinLink(t.code || ''); return `<article class="panel tile"><h2>${esc(t.name)}</h2><div class="row" style="align-items:flex-end">${t.code ? `<div class="code">${t.code}</div><img class="qr" alt="" src="${qrSrc(link)}">` : ''}</div><div class="row"><span class="muted">Crew aboard</span><span class="big">${t.size}/6</span></div></article>`; }).join('')}</div>`;
+  } else if (c.status === 'countdown' || (c.status === 'paused' && c.countdown > 0)) {
+    html = `<div class="scr-top"><div><span class="label" style="font-size:1.2rem">Round ${r.n} of 3</span><h1>${esc(r.name)}</h1><p class="sub">${esc(r.objective)}</p></div></div><div class="center"><div class="giant" id="cd">5</div></div>`;
+  } else if (['running', 'paused'].includes(c.status)) {
+    html = `<div class="scr-top"><div><span class="label" style="font-size:1.2rem">Round ${r.n} of 3</span><h1>${esc(r.name)}</h1><p class="sub">${esc(r.objective)}</p></div><div class="scr-clock" id="clk">--:--</div></div>
+    <div class="tiles">${P.live.map((t) => { const run = t.run || {}; const pct = r.routineTarget ? Math.min(100, (run.routineDone / r.routineTarget) * 100) : 0;
+      return `<article class="panel tile"><div class="row"><h2>${esc(t.name)}</h2><span class="chip">${t.size} crew</span></div>
+      <div class="row"><span class="muted">Crew clock</span><span class="big tl" data-pen="${run.penalty || 0}" data-fin="${run.finished ? run.timeLeft : ''}">--:--</span></div>
+      ${r.routineTarget ? `<div class="row"><span class="muted">Routine orders</span><span class="big">${run.routineDone}/${r.routineTarget}</span></div><div class="prog"><i style="width:${pct}%"></i></div>` : `<div class="row"><span class="muted">Jump window</span><span class="big" style="color:${run.jumpOpen ? 'var(--cyan)' : 'var(--muted)'}">${run.jumpOpen ? 'OPEN' : 'LOCKED'}</span></div>`}
+      <div class="row">${run.finished ? (run.objective ? `<span class="done">${icon('check')} Objective complete</span>` : '<span class="muted">Out of time</span>') : run.activeEmergencies ? `<span class="alarm">${icon('alert')}${run.activeEmergencies} emergenc${run.activeEmergencies > 1 ? 'ies' : 'y'}</span>` : '<span class="muted">Systems holding</span>'}<span class="muted">${run.penalty ? '−' + run.penalty + 's penalty' : ''}</span></div></article>`; }).join('')}</div>`;
+  } else {
+    const final = ev.roundIndex >= 2;
+    if (!ev.published || !P.standings) html = `<div class="scr-top"><div><span class="label" style="font-size:1.2rem">Round ${r.n} of 3 complete</span><h1>${final ? 'Mission over' : 'Debrief time'}</h1><p class="sub">Scores are in. The facilitator will reveal the standings.</p></div></div><div class="center"><div class="stripe-top" style="width:min(60vw,700px)"></div></div>`;
+    else {
+      const row = (s, i) => `<div class="lb-row ${s.rank === 1 ? 'first' : ''}" style="transition-delay:${i * 50}ms"><span class="rk">#${s.rank}</span><span>${esc(s.name)} <span class="muted" style="font-size:.7em">· ${s.size} crew</span></span><span class="muted" style="font-size:.7em">${s.objectives}/3 obj</span><span class="pts">${s.points}</span></div>`;
+      const sizes = Object.entries(P.bySize || {});
+      html = `<div class="scr-top"><div><span class="label" style="font-size:1.2rem">${final ? 'Final standings' : `After round ${r.n} of 3`}</span><h1>${final ? `${esc(P.standings[0]?.name || '')} wins` : 'Leaderboard'}</h1></div><div class="wordmark"><span class="mark">${icon('trophy')}</span>${esc(ev.name)}</div></div>
+      <div class="board"><section class="panel lb"><h2>Overall</h2>${P.standings.slice(0, 10).map(row).join('')}</section>
+      <section class="panel lb lb-small"><h2>By crew size</h2>${sizes.length > 1 ? sizes.map(([sz, rows]) => `<h2 style="margin-top:10px;color:var(--ink-2)">${sz}-player crews</h2>${rows.slice(0, 5).map(row).join('')}`).join('') : '<p class="muted">All crews are the same size.</p>'}</section></div>`;
+    }
+  }
+  if (root.dataset.html !== html) { root.innerHTML = html; root.dataset.html = html; }
+}
+function frame() {
+  if (P?.event && P.round) {
+    const el = Clock.elapsed(); const r = P.round;
+    const clk = $('#clk'); if (clk) { const left = r.duration - el; clk.textContent = mmss(left); clk.classList.toggle('low', left <= 15); }
+    const cd = $('#cd'); if (cd) cd.textContent = Math.max(1, Math.ceil(Clock.countdown()));
+    for (const t of $$('.tl')) { const s = t.dataset.fin !== '' ? mmss(Number(t.dataset.fin)) : mmss(r.duration - el - Number(t.dataset.pen)); if (t.textContent !== s) t.textContent = s; }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
