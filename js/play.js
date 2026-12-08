@@ -7,7 +7,7 @@ const STATION_CONTROLS = {
   cooling: ['Coolant Pump', 'Flow'],
   comms: ['Antenna Alignment', 'Signal Band'],
 };
-const OPTIONAL_NOTE = { cooling: 'Takes Coolant Pump and Flow from Power', comms: 'Takes Antenna and Signal Band from Navigation' };
+const OPTIONAL_NOTE = { lifesupport: 'With 3 players, Propulsion runs these', cooling: 'Takes Coolant Pump and Flow from Power', comms: 'Takes Antenna and Signal Band from Navigation' };
 const ORDER = ['propulsion', 'power', 'navigation', 'lifesupport', 'cooling', 'comms'];
 
 const socket = io({ transports: ['websocket', 'polling'] });
@@ -92,7 +92,7 @@ function renderLobby() {
   const v = view; const t = v.team; const me = v.me;
   $('#lobby-event').textContent = v.eventName;
   $('#lobby-h').textContent = t.name; $('#lobby-code').textContent = t.code;
-  $('#lobby-count').textContent = `${t.players.length}/6 aboard · need 4 to launch`;
+  $('#lobby-count').textContent = `${t.players.length}/6 aboard · ${t.players.length >= 3 ? 'enough to launch' : `${3 - t.players.length} more to launch`}`;
   const takenBy = Object.fromEntries(t.players.filter((p) => p.station).map((p) => [p.station, p]));
   const coreFull = ['propulsion', 'power', 'navigation', 'lifesupport'].every((s) => takenBy[s]);
   $('#st-grid').innerHTML = ORDER.map((s) => {
@@ -100,7 +100,7 @@ function renderLobby() {
     const lockedOpt = !core && !coreFull && !mine;
     const dis = (by && !mine) || lockedOpt;
     return `<button type="button" class="st-card ${mine ? 'mine' : ''} ${by ? 'taken' : ''}" data-station="${s}" data-pick="${s}" ${dis ? 'disabled' : ''} aria-pressed="${!!mine}">
-      ${core ? '' : `<span class="chip opt">${lockedOpt ? icon('lock') : ''}Crew 5–6</span>`}
+      ${s === 'lifesupport' ? '<span class="chip opt">4th player</span>' : core ? '' : `<span class="chip opt">${lockedOpt ? icon('lock') : ''}Crew 5–6</span>`}
       <span class="ic">${icon(STATION_ICON[s])}</span>
       <h3>${esc(STATION_NAME[s])}</h3>
       <span class="ctls">${esc(STATION_CONTROLS[s].join(' · '))}${OPTIONAL_NOTE[s] ? `<br><em>${esc(OPTIONAL_NOTE[s])}</em>` : ''}</span>

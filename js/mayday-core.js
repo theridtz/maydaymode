@@ -15,12 +15,15 @@ const STATIONS = {
   propulsion:  { id: 'propulsion',  name: 'Propulsion',     core: true,  color: '#ff8a3d', icon: 'flame' },
   power:       { id: 'power',       name: 'Power',          core: true,  color: '#f2cf3c', icon: 'bolt' },
   navigation:  { id: 'navigation',  name: 'Navigation',     core: true,  color: '#4cc3ff', icon: 'compass' },
-  lifesupport: { id: 'lifesupport', name: 'Life Support',   core: true,  color: '#5be38a', icon: 'wind' },
+  lifesupport: { id: 'lifesupport', name: 'Life Support',   core: true,  color: '#5be38a', icon: 'wind', fallback: 'propulsion' }, // 3-player crews: Propulsion runs it
   cooling:     { id: 'cooling',     name: 'Cooling',        core: false, color: '#38dcc8', icon: 'snow', fallback: 'power' },
   comms:       { id: 'comms',       name: 'Communications', core: false, color: '#ff6f9c', icon: 'radio', fallback: 'navigation' },
 };
 const STATION_ORDER = ['propulsion', 'power', 'navigation', 'lifesupport', 'cooling', 'comms'];
 const CORE = STATION_ORDER.filter((s) => STATIONS[s].core);
+// A crew can launch with 3 players. These stations must be staffed; Life Support folds into Propulsion when nobody takes it.
+const REQUIRED = ['propulsion', 'power', 'navigation'];
+const MIN_CREW = 3;
 
 // type: button | switch | dial | select
 const CONTROLS = {
@@ -47,6 +50,7 @@ for (const [id, c] of Object.entries(CONTROLS)) c.id = id;
 
 // Supported crew layouts for validation.
 const LAYOUTS = {
+  '3':  ['propulsion', 'power', 'navigation'],
   '4':  ['propulsion', 'power', 'navigation', 'lifesupport'],
   '5c': ['propulsion', 'power', 'navigation', 'lifesupport', 'cooling'],
   '5m': ['propulsion', 'power', 'navigation', 'lifesupport', 'comms'],
@@ -102,7 +106,7 @@ function validValue(controlId, v) {
 const DEFAULT_SCORING = { routine: 10, emergency: 25, objective: 50, perSecond: 1, wrongPenalty: 3, missPenalty: 5, pace: 1 };
 const PACES = [0.8, 1, 1.3, 1.6];
 
-module.exports = { STATIONS, STATION_ORDER, CORE, CONTROLS, LAYOUTS, baseOwner, initialControlState, fmtValue, stepText, sameValue, validValue, DEFAULT_SCORING, PACES };
+module.exports = { STATIONS, STATION_ORDER, CORE, REQUIRED, MIN_CREW, CONTROLS, LAYOUTS, baseOwner, initialControlState, fmtValue, stepText, sameValue, validValue, DEFAULT_SCORING, PACES };
 
 };
 __defs['generator'] = function (module, exports, require) {
@@ -401,7 +405,7 @@ __defs['engine'] = function (module, exports, require) {
 // MAYDAY MODE — authoritative game engine. All game time is "event seconds" (paused time never counts).
 'use strict';
 const crypto = require('crypto');
-const { STATIONS, STATION_ORDER, CORE, CONTROLS, baseOwner, initialControlState, fmtValue, stepText, sameValue, validValue, DEFAULT_SCORING, PACES } = require('./defs');
+const { STATIONS, STATION_ORDER, CORE, REQUIRED, MIN_CREW, CONTROLS, baseOwner, initialControlState, fmtValue, stepText, sameValue, validValue, DEFAULT_SCORING, PACES } = require('./defs');
 // Pace scales every emergency deadline (and reroute) for all crews equally, capped so it still ends inside the round.
 function paced(seconds, pace, room) { return Math.max(4, Math.min(Math.round(seconds * pace), room)); }
 const { generateScenario, makeRng } = require('./generator');
@@ -499,8 +503,8 @@ class Game {
   teamPlayers(team) { return team.playerIds.map((id) => this.event.players.get(id)).filter(Boolean); }
   teamCheck(team) {
     const ps = this.teamPlayers(team); const issues = [];
-    if (ps.length < 4) issues.push(`needs ${4 - ps.length} more player${4 - ps.length === 1 ? '' : 's'}`);
-    const missing = CORE.filter((s) => !ps.some((p) => p.station === s)); if (missing.length) issues.push(`unstaffed: ${missing.map((s) => STATIONS[s].name).join(', ')}`);
+    if (ps.length < MIN_CREW) issues.push(`needs ${MIN_CREW - ps.length} more player${MIN_CREW - ps.length === 1 ? '' : 's'}`);
+    const missing = REQUIRED.filter((s) => !ps.some((p) => p.station === s)); if (missing.length) issues.push(`unstaffed: ${missing.map((s) => STATIONS[s].name).join(', ')}`);
     const noStation = ps.filter((p) => !p.station); if (noStation.length) issues.push(`${noStation.map((p) => p.name).join(', ')} without a station`);
     return issues;
   }

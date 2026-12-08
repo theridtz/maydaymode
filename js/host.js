@@ -126,7 +126,7 @@ function updCrews() {
   const host = $('#teams'); if (busy(host)) return;
   const started = S.event.roundIndex >= 0;
   $('#team-form').classList.toggle('hidden', started);
-  if (!S.teams.length) { host.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1"><h2>No crews yet</h2><p>Add a crew above for each table or group. Four to six players per crew.</p></div>`; return; }
+  if (!S.teams.length) { host.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1"><h2>No crews yet</h2><p>Add a crew above for each table or group. Three to six players per crew.</p></div>`; return; }
   host.innerHTML = S.teams.map((t) => {
     const link = joinLink(t.code);
     const rows = t.players.map((p) => `<tr data-station="${p.station || ''}"><td><span class="dot ${p.connected ? 'on' : 'off'}" title="${p.connected ? 'Connected' : 'Offline'}"></span><span class="sr-only">${p.connected ? 'connected' : 'offline'}</span></td><td>${esc(p.name)}</td>
